@@ -53,6 +53,54 @@ This plugin requires vim version superior to `8.0.1630` or neovim.
 - By default, a list indicator (`[]`) is added to the path. This can be removed
   by setting `g:yaml_revealer_list_indicator` to 0
 
+- You can configure how the YAML path is displayed by setting
+  `g:yaml_revealer_display_mode`. Available options:
+  - `'echo'` (default): Display path in the command line
+  - `'virtual'`: Show path as virtual text at the end of the current line (Neovim only)
+  - `'statusline'`: Store path in a variable for status line integration
+
+### Display Mode Examples
+
+**Virtual text mode (recommended for Neovim):**
+```vim
+let g:yaml_revealer_display_mode = 'virtual'
+```
+
+(or `g:yaml_revealer_display_mode = 'virtual'` in lua config)
+
+Shows the YAML path as subtle text at the end of the current line.
+
+**Status line integration:**
+```vim
+let g:yaml_revealer_display_mode = 'statusline'
+```
+
+(or `g:yaml_revealer_display_mode = 'statusline'` in lua config)
+
+Then add `%{YamlRevealerStatusLine()}` to your status line configuration.
+
+If you use [lualine](https://github.com/nvim-lualine/lualine.nvim), you can add this to your config:
+
+```lua
+{
+    function()
+        return vim.fn.YamlRevealerStatusLine()
+    end,
+    cond = function()
+        return vim.bo.filetype == "yaml"
+    end,
+},
+```
+
+**Enhanced echo mode:**
+```vim
+let g:yaml_revealer_display_mode = 'echo'
+```
+
+(or `g:yaml_revealer_display_mode = 'echo'` in lua config)
+
+Uses highlighted echo messages that are more visible than the default.
+
 ## Installation
 
 ### Vundle Installation
@@ -62,6 +110,19 @@ Add `Plugin 'Einenlum/yaml-revealer'` to your `.vimrc`, reload your config and r
 ### vim-plug Installation
 
 Add `Plug 'Einenlum/yaml-revealer'` to your `.vimrc`, reload your config and run a `:PlugInstall`.
+
+### Lazy.nvim Installation
+
+```lua
+{
+  'Einenlum/yaml-revealer',
+  config = function()
+    -- Recommended for Neovim users
+    vim.g.yaml_revealer_display_mode = 'virtual'
+  end,
+  ft = 'yaml',
+}
+```
 
 ## Credits
 

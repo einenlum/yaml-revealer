@@ -7,6 +7,7 @@
 " Global variables
 let g:yaml_revealer_separator = get(g:, 'yaml_revealer_separator', '>')
 let g:yaml_revealer_list_indicator = get(g:, 'yaml_revealer_list_indicator', 1)
+let g:yaml_revealer_display_mode = get(g:, 'yaml_revealer_display_mode', 'echo')
 
 function! TrimList(l)
     let trimWords = []
@@ -73,16 +74,15 @@ function! SearchYamlKey()
 endfunction
 
 function! GetAncestors(line)
-  if(indent(a:line) == 0 && a:line == 1)
-    return ''
-  endif
-
-  if(indent(a:line) == 0 && a:line > 1)
-    if(getline(a:line) !~ '^\s*$') " not an empty line
-      return ''
-    else
+  " For root level keys (indent 0), return the key name itself
+  if(indent(a:line) == 0)
+    if(getline(a:line) !~ '^\s*$' && getline(a:line) =~ ':') " not empty and has colon
+      return matchstr(getline(a:line), '\s*[\-]\?\s*\zs.\+\ze:')
+    elseif(getline(a:line) =~ '^\s*$') " empty line
       " sometimes there are newlines within a multiline key
       return GetAncestors(a:line-1) " return ancestors of previous line
+    else
+      return '' " not a key line
     endif
   endif
 
@@ -118,9 +118,60 @@ function! GetAncestors(line)
   return key
 endfunction
 
+" Initialize namespace ID globally
+if !exists('g:yaml_revealer_ns_id')
+  let g:yaml_revealer_ns_id = has('nvim') ? nvim_create_namespace('yaml_revealer') : 0
+endif
+
+function! DisplayYamlPath()
+  let path = GetAncestors(line('.'))
+
+  if g:yaml_revealer_display_mode == 'virtual'
+    " Clear existing virtual text for this buffer and namespace
+    if has('nvim') && exists('*nvim_buf_clear_namespace')
+      call nvim_buf_clear_namespace(0, g:yaml_revealer_ns_id, 0, -1)
+    endif
+
+    " Add virtual text (Neovim only)
+    if has('nvim') && exists('*nvim_buf_set_extmark')
+      if path != ''
+        try
+          call nvim_buf_set_extmark(0, g:yaml_revealer_ns_id, line('.') - 1, -1, {
+            \ 'virt_text': [['  → ' . path, 'Comment']],
+            \ 'virt_text_pos': 'eol'
+          \ })
+        catch
+          " Fallback to echo if virtual text fails
+          redraw | echo "VirtText Error: " . v:exception . " | Path: " . path
+        endtry
+      endif
+    else
+      " API not available, fallback to echo
+      if path != ''
+        redraw | echo "No VirtText API | Path: " . path
+      endif
+    endif
+  elseif g:yaml_revealer_display_mode == 'statusline'
+    " Store path in a variable that can be used in statusline
+    let b:yaml_path = path
+  else
+    " Default echo behavior with better visibility
+    if path != ''
+      redraw
+      echohl MoreMsg
+      echo path
+      echohl None
+    endif
+  endif
+endfunction
+
+function! YamlRevealerStatusLine()
+  return get(b:, 'yaml_path', '')
+endfunction
+
 augroup YamlRevealer
   au!
   if(&filetype =~# 'yaml')
-    autocmd CursorMoved <buffer> redraw | echo GetAncestors(line('.'))
+    autocmd CursorMoved <buffer> call DisplayYamlPath()
   endif
 aug END
