@@ -8,6 +8,7 @@
 let g:yaml_revealer_separator = get(g:, 'yaml_revealer_separator', '>')
 let g:yaml_revealer_list_indicator = get(g:, 'yaml_revealer_list_indicator', 1)
 let g:yaml_revealer_display_mode = get(g:, 'yaml_revealer_display_mode', 'echo')
+let g:yaml_revealer_max_width = get(g:, 'yaml_revealer_max_width', 0)
 
 function! TrimList(l)
     let trimWords = []
@@ -16,6 +17,22 @@ function! TrimList(l)
     endfor
 
     return trimWords
+endfunction
+
+function! TruncatePath(path)
+    if g:yaml_revealer_max_width <= 0
+        return a:path
+    endif
+
+    let max_width = g:yaml_revealer_max_width
+
+    if len(a:path) <= max_width
+        return a:path
+    endif
+
+    " Truncate and add ellipsis
+    let truncated = a:path[0:(max_width - 4)]
+    return truncated . '...'
 endfunction
 
 function! GetIndentationStep()
@@ -155,11 +172,12 @@ function! DisplayYamlPath()
     " Store path in a variable that can be used in statusline
     let b:yaml_path = path
   else
-    " Default echo behavior with better visibility
+    " Default echo behavior with better visibility and truncation
     if path != ''
+      let truncated_path = TruncatePath(path)
       redraw
       echohl MoreMsg
-      echo path
+      echo truncated_path
       echohl None
     endif
   endif

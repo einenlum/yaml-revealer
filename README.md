@@ -59,6 +59,11 @@ This plugin requires vim version superior to `8.0.1630` or neovim.
   - `'virtual'`: Show path as virtual text at the end of the current line (Neovim only)
   - `'statusline'`: Store path in a variable for status line integration
 
+- You can limit the maximum display width of YAML paths to prevent the "Press ENTER"
+  prompt in Vim by setting `g:yaml_revealer_max_width`. Set to 0 (default) for no
+  truncation, or any positive number to limit path width. Paths exceeding this
+  width will be truncated with "..." appended.
+
 ### Display Mode Examples
 
 **Virtual text mode (recommended for Neovim):**
@@ -100,6 +105,16 @@ let g:yaml_revealer_display_mode = 'echo'
 (or `g:yaml_revealer_display_mode = 'echo'` in lua config)
 
 Uses highlighted echo messages that are more visible than the default.
+
+**Truncation configuration:**
+```vim
+" Limit path display to 80 characters to prevent "Press ENTER" prompts
+let g:yaml_revealer_max_width = 80
+```
+
+(or `g:yaml_revealer_max_width = 80` in lua config)
+
+Prevents long YAML paths from wrapping and causing Vim's "Press ENTER" prompt.
 
 ## Installation
 
