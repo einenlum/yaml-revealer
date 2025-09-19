@@ -91,25 +91,36 @@ function! SearchYamlKey()
 endfunction
 
 function! GetAncestors(line)
+  " Handle edge cases for empty files or invalid lines
+  if a:line <= 0 || a:line > line('$')
+    return ''
+  endif
+
   " For root level keys (indent 0), return the key name itself
   if(indent(a:line) == 0)
     if(getline(a:line) !~ '^\s*$' && getline(a:line) =~ ':') " not empty and has colon
       return matchstr(getline(a:line), '\s*[\-]\?\s*\zs.\+\ze:')
     elseif(getline(a:line) =~ '^\s*$') " empty line
       " sometimes there are newlines within a multiline key
-      return GetAncestors(a:line-1) " return ancestors of previous line
+      if a:line > 1
+        return GetAncestors(a:line-1) " return ancestors of previous line
+      else
+        return '' " first line is empty
+      endif
     else
       return '' " not a key line
     endif
   endif
 
-  let lowerIndent = indent(a:line)-1
+  let currentIndent = indent(a:line)
+  let lowerIndent = max([0, currentIndent - 1])
+
   " check if line is part of a list
   let isList = ''
   if(getline(a:line) =~# '^\s*-')
     let isList = '[]'
     " find the first key above this in the file that has is not a list member
-    let lastKeyLine = search('^\s\{0,'.indent(a:line).'}[^-]\S\+:', 'bnW')
+    let lastKeyLine = search('^\s\{0,'.currentIndent.'}[^-]\S\+:', 'bnW')
   else
     " find the first key above this in the file that has a lower indent or a
     " containing list member
@@ -120,6 +131,11 @@ function! GetAncestors(line)
       let lastKeyLine = search('^\s\{0,'.lowerIndent.'}\(\S\+\|-\s\S\+\):\s*$', 'zbnW')
       let isList = '[]'
     endif
+  endif
+
+  " If no parent key found, return empty
+  if lastKeyLine == 0
+    return ''
   endif
 
   if(!g:yaml_revealer_list_indicator)
