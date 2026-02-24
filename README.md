@@ -48,7 +48,25 @@ This plugin requires vim version superior to `8.0.1630` or neovim.
 ## Configuration
 
 - You can configure the separator between the keys by setting the variable
+```vim
   `g:yaml_revealer_separator`. Default is `>`
+
+  (Compatibility note: `g:yaml_revealer_seperator` is also accepted, but
+  `g:yaml_revealer_separator` is the preferred spelling.)
+
+- If you prefer a compact path with no spaces around the separator (e.g.
+  `parent>child>grandchild` instead of `parent > child > grandchild`), set:
+
+```vim
+let g:yaml_revealer_compact_separator = 1
+```
+
+- If you want the path to include the current key under the cursor (not just
+  its ancestors), set:
+
+```vim
+let g:yaml_revealer_include_current_key = 1
+```
 
 - By default, a list indicator (`[]`) is added to the path. This can be removed
   by setting `g:yaml_revealer_list_indicator` to 0
@@ -120,7 +138,7 @@ Prevents long YAML paths from wrapping and causing Vim's "Press ENTER" prompt.
 
 ### Vundle Installation
 
-Add `Plugin 'Einenlum/yaml-revealer'` to your `.vimrc`, reload your config and run a `Plugin:Install`.
+Add `Plugin 'Einenlum/yaml-revealer'` to your `.vimrc`, reload your config and run a `PluginInstall`.
 
 ### vim-plug Installation
 
