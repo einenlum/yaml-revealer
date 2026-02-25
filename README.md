@@ -68,6 +68,13 @@ let g:yaml_revealer_compact_separator = 1
 let g:yaml_revealer_include_current_key = 1
 ```
 
+- If you want list paths to include the current list item index (e.g.
+  `managedNamespaces[0]`, `volumes[0]`), set:
+
+```vim
+let g:yaml_revealer_list_item_names = 1
+```
+
 - By default, a list indicator (`[]`) is added to the path. This can be removed
   by setting `g:yaml_revealer_list_indicator` to 0
 
