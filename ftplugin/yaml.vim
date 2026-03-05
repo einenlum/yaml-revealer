@@ -5,10 +5,269 @@
 " URL: https://github.com/Einenlum/yaml-revealer
 
 " Global variables
-let g:yaml_revealer_separator = get(g:, 'yaml_revealer_separator', '>')
+" Back-compat: some configs use the misspelling `g:yaml_revealer_seperator`.
+let g:yaml_revealer_separator = get(g:, 'yaml_revealer_separator', get(g:, 'yaml_revealer_seperator', '>'))
 let g:yaml_revealer_list_indicator = get(g:, 'yaml_revealer_list_indicator', 1)
 let g:yaml_revealer_display_mode = get(g:, 'yaml_revealer_display_mode', 'echo')
 let g:yaml_revealer_max_width = get(g:, 'yaml_revealer_max_width', 0)
+" When enabled, removes whitespace around the separator in displayed paths.
+" Example: `parent > child` becomes `parent>child` (separator char(s) preserved).
+let g:yaml_revealer_compact_separator = get(g:, 'yaml_revealer_compact_separator', 0)
+" When enabled, appends the current key under cursor to the displayed path.
+" Example: on `grandchild: 1` shows `parent>child>grandchild`.
+let g:yaml_revealer_include_current_key = get(g:, 'yaml_revealer_include_current_key', 0)
+" When enabled, list indicators include item name(s):
+" - inside list item:    myList[itemName]
+" - on list key itself:  myList[item1,item2,...]
+let g:yaml_revealer_list_item_names = get(g:, 'yaml_revealer_list_item_names', 0)
+
+function! YamlRevealerParseListItemName(line)
+  let rest = substitute(a:line, '^\s*-\s*', '', '')
+  " Strip trailing comments.
+  let rest = substitute(rest, '\s\+#.*$', '', '')
+  let rest = trim(rest)
+  if rest == ''
+    return ''
+  endif
+
+  " Mapping on the same line: "- key:" or "- key: value"
+  if rest =~# '^\S\+\s*:\s*.*$'
+    let k = trim(matchstr(rest, '^\zs.\{-}\ze\s*:'))
+    let v = trim(matchstr(rest, ':\s*\zs.*$'))
+    " Prefer value if present, otherwise use key.
+    return v != '' ? v : k
+  endif
+
+  " Scalar list item: "- value"
+  return rest
+endfunction
+
+function! YamlRevealerIsMappingListItemLine(line)
+  let rest = substitute(a:line, '^\s*-\s*', '', '')
+  let rest = substitute(rest, '\s\+#.*$', '', '')
+  let rest = trim(rest)
+  " Empty means the mapping starts on following indented lines.
+  if rest == ''
+    return 1
+  endif
+  " "- key:" or "- key: value" means it's a mapping/object item.
+  return rest =~# ':'
+endfunction
+
+function! YamlRevealerListIndexForDashLine(listKeyLine, targetDashLine)
+  let keyIndent = indent(a:listKeyLine)
+  let dashIndent = -1
+  let idx = -1
+
+  let lnum = a:listKeyLine + 1
+  while lnum <= line('$')
+    let l = getline(lnum)
+    if l =~# '^\s*$' || l =~# '^\s*#'
+      let lnum += 1
+      continue
+    endif
+
+    " Stop when leaving this mapping level.
+    if indent(lnum) < keyIndent
+      break
+    endif
+    " Stop at next sibling key (same indent), but allow list items.
+    if indent(lnum) == keyIndent && l !~# '^\s*-' && l =~# '^\s*\S\+\s*:'
+      break
+    endif
+
+    if l =~# '^\s*-'
+      if dashIndent < 0
+        let dashIndent = indent(lnum)
+      endif
+      if indent(lnum) == dashIndent
+        let idx += 1
+        if lnum == a:targetDashLine
+          return idx
+        endif
+      endif
+    endif
+
+    let lnum += 1
+  endwhile
+
+  return 0
+endfunction
+
+function! YamlRevealerIsListKeyLine(lnum)
+  if a:lnum <= 0 || a:lnum > line('$')
+    return 0
+  endif
+  let l = getline(a:lnum)
+  if l =~# '^\s*$' || l =~# '^\s*#'
+    return 0
+  endif
+  " Must look like a key line (with colon). Exclude list item lines.
+  if l !~# ':' || l =~# '^\s*-'
+    return 0
+  endif
+
+  " Find next nonblank/noncomment content line.
+  let next = a:lnum + 1
+  while next <= line('$')
+    let nl = getline(next)
+    if nl =~# '^\s*$' || nl =~# '^\s*#'
+      let next += 1
+      continue
+    endif
+    break
+  endwhile
+  if next > line('$')
+    return 0
+  endif
+
+  " YAML allows sequence items to be at the same indent as the key:
+  "   key:
+  "   - item
+  return indent(next) >= indent(a:lnum) && getline(next) =~# '^\s*-'
+endfunction
+
+function! YamlRevealerListItemNamesForKey(listKeyLine)
+  let keyIndent = indent(a:listKeyLine)
+  let dashIndent = -1
+  let names = []
+
+  let lnum = a:listKeyLine + 1
+  while lnum <= line('$')
+    let l = getline(lnum)
+    if l =~# '^\s*$' || l =~# '^\s*#'
+      let lnum += 1
+      continue
+    endif
+    " Stop when we leave this mapping level.
+    if indent(lnum) < keyIndent
+      break
+    endif
+    " Stop at the next sibling key (same indent), but allow list items.
+    if indent(lnum) == keyIndent && l !~# '^\s*-' && l =~# '^\s*\S\+\s*:'
+      break
+    endif
+
+    if l =~# '^\s*-'
+      if dashIndent < 0
+        let dashIndent = indent(lnum)
+      endif
+      if indent(lnum) == dashIndent
+        let name = YamlRevealerParseListItemName(l)
+        if name != ''
+          call add(names, name)
+        endif
+      endif
+    endif
+
+    let lnum += 1
+  endwhile
+
+  return names
+endfunction
+
+function! YamlRevealerListIndicatorFor(listKeyLine, currentLine)
+  if !get(g:, 'yaml_revealer_list_indicator', 1)
+    return ''
+  endif
+
+  " Old behavior.
+  if !get(g:, 'yaml_revealer_list_item_names', 0)
+    return '[]'
+  endif
+
+  " On the list key itself: show all immediate item names.
+  if a:currentLine == a:listKeyLine
+    let names = YamlRevealerListItemNamesForKey(a:listKeyLine)
+    return empty(names) ? '[]' : '[' . join(names, ',') . ']'
+  endif
+
+  " Inside a list item: show the current item's name.
+  let keyIndent = indent(a:listKeyLine)
+  let lnum = a:currentLine
+  while lnum > a:listKeyLine
+    let l = getline(lnum)
+    if l =~# '^\s*$' || l =~# '^\s*#'
+      let lnum -= 1
+      continue
+    endif
+    " If we moved above the list level, stop.
+    if indent(lnum) < keyIndent
+      break
+    endif
+    if l =~# '^\s*-'
+      " Always show numeric index for list items.
+      let idx = YamlRevealerListIndexForDashLine(a:listKeyLine, lnum)
+      return '[' . idx . ']'
+    endif
+    let lnum -= 1
+  endwhile
+
+  return '[]'
+endfunction
+
+function! YamlRevealerSeparatorForDisplay()
+  let sep = g:yaml_revealer_separator
+  if type(sep) != v:t_string
+    let sep = string(sep)
+  endif
+
+  if get(g:, 'yaml_revealer_compact_separator', 0)
+    " Remove all whitespace from the separator itself and do not pad.
+    return substitute(sep, '\s\+', '', 'g')
+  endif
+
+  " Default behavior: pad with spaces (backwards compatible).
+  return ' ' . sep . ' '
+endfunction
+
+function! YamlRevealerSeparatorForSplit()
+  " Split() uses a regex pattern; treat the separator as a literal string.
+  let sep = g:yaml_revealer_separator
+  if type(sep) != v:t_string
+    let sep = string(sep)
+  endif
+
+  if get(g:, 'yaml_revealer_compact_separator', 0)
+    let sep = substitute(sep, '\s\+', '', 'g')
+  endif
+
+  return '\V' . escape(sep, '\\')
+endfunction
+
+function! YamlRevealerCurrentKey(line)
+  if a:line <= 0 || a:line > line('$')
+    return ''
+  endif
+
+  let l = getline(a:line)
+  if l =~# '^\s*$'
+    return ''
+  endif
+
+  " Ignore fully commented lines.
+  if l =~# '^\s*#'
+    return ''
+  endif
+
+  " Only consider YAML key lines.
+  if l !~# ':'
+    return ''
+  endif
+
+  let key = matchstr(l, '\s*[\-]\?\s*\zs.\+\ze:')
+  if key == ''
+    return ''
+  endif
+
+  " If cursor is on a list key line, include all item names.
+  if YamlRevealerIsListKeyLine(a:line)
+    " When on the list key itself, show just the key.
+    return key
+  endif
+
+  return key
+endfunction
 
 function! TrimList(l)
     let trimWords = []
@@ -43,7 +302,9 @@ endfunction
 
 function! KeyNotFound(keyName)
     echo "\n\"".a:keyName."\" not found."
-    echo "\nThe correct syntax is:   firstVar>secondVar>thirdVar"
+  " Show example using the configured separator (without the display padding).
+  let sep = substitute(YamlRevealerSeparatorForDisplay(), '^\s\+\|\s\+$', '', 'g')
+  echo "\nThe correct syntax is:   firstVar" . sep . "secondVar" . sep . "thirdVar"
 endfunction
 
 function! SearchYamlKey()
@@ -52,7 +313,7 @@ function! SearchYamlKey()
 
     " reset cursor
     call cursor(1,1)
-    let inputList = split(userInput, g:yaml_revealer_separator)
+    let inputList = split(userInput, YamlRevealerSeparatorForSplit())
     let inputList = TrimList(inputList)
 
     " We look for the first match at 0, then at 2 or 4, and so on…
@@ -96,6 +357,14 @@ function! GetAncestors(line)
     return ''
   endif
 
+  " Ignore fully commented lines (treat like empty lines).
+  if getline(a:line) =~# '^\s*#'
+    if a:line > 1
+      return GetAncestors(a:line-1)
+    endif
+    return ''
+  endif
+
   " For root level keys (indent 0), return the key name itself
   if(indent(a:line) == 0)
     if(getline(a:line) !~ '^\s*$' && getline(a:line) =~ ':') " not empty and has colon
@@ -120,15 +389,15 @@ function! GetAncestors(line)
   if(getline(a:line) =~# '^\s*-')
     let isList = '[]'
     " find the first key above this in the file that has is not a list member
-    let lastKeyLine = search('^\s\{0,'.currentIndent.'}[^-]\S\+:', 'bnW')
+    let lastKeyLine = search('^\%(\s*#\)\@!\s\{0,'.currentIndent.'}[^-]\S\+:', 'bnWn')
   else
     " find the first key above this in the file that has a lower indent or a
     " containing list member
-    let lastKeyLine = search('^\s\{0,'.lowerIndent.'}\(\S\+\|-\s\S\+\):', 'bnW')
+    let lastKeyLine = search('^\%(\s*#\)\@!\s\{0,'.lowerIndent.'}\(\S\+\|-\s\S\+\):', 'bnWn')
     let lastKeyLineContent = getline(lastKeyLine)
     " check if the containing key is not a member of the same object
     if(lastKeyLineContent =~# ':\s.\+$' && lastKeyLineContent =~# '^\s*-')
-      let lastKeyLine = search('^\s\{0,'.lowerIndent.'}\(\S\+\|-\s\S\+\):\s*$', 'zbnW')
+      let lastKeyLine = search('^\%(\s*#\)\@!\s\{0,'.lowerIndent.'}\(\S\+\|-\s\S\+\):\s*$', 'zbnWn')
       let isList = '[]'
     endif
   endif
@@ -142,10 +411,15 @@ function! GetAncestors(line)
     let isList = ''
   endif
 
-  let key = matchstr(getline(lastKeyLine), '\s*[\-]\?\s*\zs.\+\ze:').isList
+  " If enabled, replace [] with the actual item name(s).
+  if isList != ''
+    let isList = YamlRevealerListIndicatorFor(lastKeyLine, a:line)
+  endif
+
+  let key = matchstr(getline(lastKeyLine), '\s*[\-]\?\s*\zs.\+\ze:') . isList
 
   if(indent(lastKeyLine) > 0)
-    return GetAncestors(lastKeyLine).' '.g:yaml_revealer_separator.' '.key
+    return GetAncestors(lastKeyLine) . YamlRevealerSeparatorForDisplay() . key
   endif
 
   return key
@@ -158,6 +432,17 @@ endif
 
 function! DisplayYamlPath()
   let path = GetAncestors(line('.'))
+  if get(g:, 'yaml_revealer_include_current_key', 0)
+    let current = YamlRevealerCurrentKey(line('.'))
+    " GetAncestors() already returns the root key when on a root key line.
+    if current != '' && !(indent(line('.')) == 0 && path == current)
+      if path == ''
+        let path = current
+      else
+        let path = path . YamlRevealerSeparatorForDisplay() . current
+      endif
+    endif
+  endif
 
   if g:yaml_revealer_display_mode == 'virtual'
     " Clear existing virtual text for this buffer and namespace
@@ -204,8 +489,8 @@ function! YamlRevealerStatusLine()
 endfunction
 
 augroup YamlRevealer
-  au!
-  if(&filetype =~# 'yaml')
-    autocmd CursorMoved <buffer> call DisplayYamlPath()
-  endif
+  " Important: ftplugins are sourced per-buffer. Using plain `au!` here would
+  " wipe autocmds for other YAML buffers (breaks `vim -p` / `vim -O`).
+  autocmd! * <buffer>
+  autocmd BufEnter,CursorMoved <buffer> call DisplayYamlPath()
 aug END
